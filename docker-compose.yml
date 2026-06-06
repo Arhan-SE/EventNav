@@ -1,0 +1,36 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: eventnav-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_DB: eventnav
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - eventnav-network
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: eventnav-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    networks:
+      - eventnav-network
+    restart: unless-stopped
+
+networks:
+  eventnav-network:
+    driver: bridge
+
+volumes:
+  pgdata:
+  redisdata:

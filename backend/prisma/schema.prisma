@@ -1,0 +1,118 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  USER
+  ORGANIZER
+  ADMIN
+}
+
+model User {
+  id                 String         @id @default(uuid())
+  email              String         @unique
+  name               String
+  password           String
+  avatar             String?
+  role               UserRole       @default(USER)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  
+  // Current live coordinates (for Friend Radar / live tracking)
+  locationLat        Float?
+  locationLng        Float?
+  locationUpdatedAt  DateTime?
+
+  // Self-referencing Friend relationships
+  friends            Friend[]       @relation("UserToFriends")
+  friendOf           Friend[]       @relation("FriendToUsers")
+
+  // Location sharing sessions (Sent & Received)
+  sharesSent         FriendShare[]  @relation("ShareSender")
+  sharesReceived     FriendShare[]  @relation("ShareRecipient")
+
+  notifications      Notification[]
+}
+
+model Friend {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation("UserToFriends", fields: [userId], references: [id], onDelete: Cascade)
+  friendId  String
+  friend    User     @relation("FriendToUsers", fields: [friendId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, friendId])
+}
+
+model FriendShare {
+  id          String   @id @default(uuid())
+  senderId    String
+  sender      User     @relation("ShareSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipientId String
+  recipient   User     @relation("ShareRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  shareType   String   // "30M" | "1H" | "4H" | "EVENT"
+  expiresAt   DateTime
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@index([expiresAt])
+  @@index([senderId, active])
+}
+
+model Venue {
+  id        String   @id @default(uuid())
+  name      String
+  mapData   Json     // GeoJSON / indoor routing graph node layout
+  createdAt DateTime @default(now())
+  events    Event[]
+}
+
+model Event {
+  id          String   @id @default(uuid())
+  title       String
+  description String
+  location    String   // specific spot within the venue e.g. "Main Stage"
+  startTime   DateTime
+  endTime     DateTime
+  venueId     String
+  venue       Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+}
+
+model CrowdMetric {
+  id         String   @id @default(uuid())
+  locationId String   // e.g. "Hall A", "Main Gate"
+  density    Float    // Congestion level (0.0 = empty, 1.0 = crowded)
+  timestamp  DateTime @default(now())
+
+  @@index([locationId, timestamp])
+}
+
+model Route {
+  id          String   @id @default(uuid())
+  startNode   String
+  endNode     String
+  pathData    Json     // Array of coords/nodes representing the path
+  crowdFactor Float    @default(1.0) // multiplier for congestion
+  createdAt   DateTime @default(now())
+
+  @@unique([startNode, endNode])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, read])
+}
