@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 
@@ -265,7 +270,7 @@ export class FriendsService {
     try {
       const decoded = JSON.parse(Buffer.from(token, 'base64').toString('utf8'));
       const friendId = decoded.userId;
-      
+
       if (decoded.timestamp < Date.now() - 24 * 60 * 60 * 1000) {
         throw new BadRequestException('QR code onboarding token has expired');
       }
@@ -275,5 +280,90 @@ export class FriendsService {
       if (err instanceof BadRequestException) throw err;
       throw new BadRequestException('Invalid QR onboarding token');
     }
+  }
+
+  // ─── Friend Requests ────────────────────────────────────────────────────────
+
+  async sendFriendRequest(requesterId: string, recipientEmail: string) {
+    const recipient = await this.prisma.user.findUnique({ where: { email: recipientEmail } });
+    if (!recipient) throw new NotFoundException('User not found');
+    if (recipient.id === requesterId) throw new BadRequestException('Cannot send request to yourself');
+
+    const alreadyFriends = await this.prisma.friend.findFirst({
+      where: { userId: requesterId, friendId: recipient.id },
+    });
+    if (alreadyFriends) throw new ConflictException('Already friends');
+
+    const existing = await this.prisma.friendRequest.findUnique({
+      where: { requesterId_recipientId: { requesterId, recipientId: recipient.id } },
+    });
+    if (existing) throw new ConflictException('Friend request already sent');
+
+    return this.prisma.friendRequest.create({
+      data: { requesterId, recipientId: recipient.id },
+      include: {
+        requester: { select: { id: true, name: true, avatar: true, email: true } },
+      },
+    });
+  }
+
+  async getPendingRequests(userId: string) {
+    return this.prisma.friendRequest.findMany({
+      where: { recipientId: userId, status: 'PENDING' },
+      include: {
+        requester: { select: { id: true, name: true, avatar: true, email: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async getSentRequests(userId: string) {
+    return this.prisma.friendRequest.findMany({
+      where: { requesterId: userId, status: 'PENDING' },
+      include: {
+        recipient: { select: { id: true, name: true, avatar: true, email: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async respondToRequest(requestId: string, userId: string, accept: boolean) {
+    const request = await this.prisma.friendRequest.findUnique({ where: { id: requestId } });
+    if (!request || request.recipientId !== userId) {
+      throw new NotFoundException('Friend request not found');
+    }
+    if (request.status !== 'PENDING') {
+      throw new BadRequestException('Request already handled');
+    }
+
+    if (accept) {
+      await this.prisma.$transaction([
+        this.prisma.friendRequest.update({
+          where: { id: requestId },
+          data: { status: 'ACCEPTED' },
+        }),
+        this.prisma.friend.create({ data: { userId: request.requesterId, friendId: userId } }),
+        this.prisma.friend.create({ data: { userId, friendId: request.requesterId } }),
+      ]);
+      return { accepted: true };
+    } else {
+      await this.prisma.friendRequest.update({
+        where: { id: requestId },
+        data: { status: 'DECLINED' },
+      });
+      return { accepted: false };
+    }
+  }
+
+  async removeFriend(userId: string, friendId: string) {
+    await this.prisma.friend.deleteMany({
+      where: {
+        OR: [
+          { userId, friendId },
+          { userId: friendId, friendId: userId },
+        ],
+      },
+    });
+    return { success: true };
   }
 }

@@ -1,18 +1,19 @@
 import type { Metadata, Viewport } from "next";
+import { Poppins } from "next/font/google";
 import "./globals.css";
-import { ThemeProvider } from "@/context/ThemeContext";
-import { AuthProvider } from "@/context/AuthContext";
-import { SocketProvider } from "@/context/SocketContext";
+import { ThemeProvider } from "@/components/providers/ThemeProvider";
+
+const poppins = Poppins({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-poppins",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
-  title: "EventNav - Navigate Every Moment",
-  description: "AI-powered real-time event navigation platform for festivals, concerts, and conferences.",
+  title: "EventNav — Navigate Every Moment",
+  description: "Your smart navigation companion for events, places, and people.",
   manifest: "/manifest.json",
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "black-translucent",
-    title: "EventNav",
-  },
 };
 
 export const viewport: Viewport = {
@@ -20,24 +21,18 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   userScalable: false,
-  viewportFit: "cover",
+  themeColor: "#0D1B2A",
 };
 
 export default function RootLayout({
   children,
-}: Readonly<{
+}: {
   children: React.ReactNode;
-}>) {
+}) {
   return (
-    <html lang="en" className="h-full antialiased" style={{ colorScheme: 'dark' }}>
-      <body className="h-full bg-background text-foreground transition-colors duration-300">
-        <AuthProvider>
-          <SocketProvider>
-            <ThemeProvider>
-              {children}
-            </ThemeProvider>
-          </SocketProvider>
-        </AuthProvider>
+    <html lang="en" data-theme="dark" suppressHydrationWarning>
+      <body className={`${poppins.variable} antialiased`}>
+        <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>
   );

@@ -13,31 +13,70 @@ enum UserRole {
   ADMIN
 }
 
-model User {
-  id                 String         @id @default(uuid())
-  email              String         @unique
-  name               String
-  password           String
-  avatar             String?
-  role               UserRole       @default(USER)
-  createdAt          DateTime       @default(now())
-  updatedAt          DateTime       @updatedAt
-  
-  // Current live coordinates (for Friend Radar / live tracking)
-  locationLat        Float?
-  locationLng        Float?
-  locationUpdatedAt  DateTime?
-
-  // Self-referencing Friend relationships
-  friends            Friend[]       @relation("UserToFriends")
-  friendOf           Friend[]       @relation("FriendToUsers")
-
-  // Location sharing sessions (Sent & Received)
-  sharesSent         FriendShare[]  @relation("ShareSender")
-  sharesReceived     FriendShare[]  @relation("ShareRecipient")
-
-  notifications      Notification[]
+enum FriendRequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
 }
+
+enum AchievementCategory {
+  NAVIGATION
+  SOCIAL
+  EXPLORER
+  SAFETY
+  FITNESS
+}
+
+// ─── Users ───────────────────────────────────────────────────────────────────
+
+model User {
+  id              String   @id @default(uuid())
+  email           String   @unique
+  name            String
+  password        String
+  avatar          String?
+  role            UserRole @default(USER)
+  bio             String?
+  stepCount       Int      @default(0)
+  eventsAttended  Int      @default(0)
+  distanceWalkedM Float    @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  locationLat       Float?
+  locationLng       Float?
+  locationUpdatedAt DateTime?
+
+  refreshTokens        RefreshToken[]
+  friends              Friend[]        @relation("UserToFriends")
+  friendOf             Friend[]        @relation("FriendToUsers")
+  friendRequestsSent   FriendRequest[] @relation("RequesterToFriend")
+  friendRequestsRcvd   FriendRequest[] @relation("RecipientFromFriend")
+  sharesSent           FriendShare[]   @relation("ShareSender")
+  sharesReceived       FriendShare[]   @relation("ShareRecipient")
+  notifications        Notification[]
+  achievements         UserAchievement[]
+  footstepSessions     FootstepSession[]
+  locationHistory      LocationHistory[]
+  eventAttendances     EventAttendee[]
+}
+
+// ─── Auth ─────────────────────────────────────────────────────────────────────
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([token])
+}
+
+// ─── Friends ──────────────────────────────────────────────────────────────────
 
 model Friend {
   id        String   @id @default(uuid())
@@ -50,13 +89,27 @@ model Friend {
   @@unique([userId, friendId])
 }
 
+model FriendRequest {
+  id          String              @id @default(uuid())
+  requesterId String
+  requester   User                @relation("RequesterToFriend", fields: [requesterId], references: [id], onDelete: Cascade)
+  recipientId String
+  recipient   User                @relation("RecipientFromFriend", fields: [recipientId], references: [id], onDelete: Cascade)
+  status      FriendRequestStatus @default(PENDING)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@unique([requesterId, recipientId])
+  @@index([recipientId, status])
+}
+
 model FriendShare {
   id          String   @id @default(uuid())
   senderId    String
   sender      User     @relation("ShareSender", fields: [senderId], references: [id], onDelete: Cascade)
   recipientId String
   recipient   User     @relation("ShareRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
-  shareType   String   // "30M" | "1H" | "4H" | "EVENT"
+  shareType   String
   expiresAt   DateTime
   active      Boolean  @default(true)
   createdAt   DateTime @default(now())
@@ -65,30 +118,53 @@ model FriendShare {
   @@index([senderId, active])
 }
 
+// ─── Venues & Events ──────────────────────────────────────────────────────────
+
 model Venue {
-  id        String   @id @default(uuid())
-  name      String
-  mapData   Json     // GeoJSON / indoor routing graph node layout
-  createdAt DateTime @default(now())
-  events    Event[]
+  id            String   @id @default(uuid())
+  name          String
+  mapData       Json
+  mapboxStyleId String?
+  lat           Float    @default(0)
+  lng           Float    @default(0)
+  createdAt     DateTime @default(now())
+  events        Event[]
 }
 
 model Event {
-  id          String   @id @default(uuid())
-  title       String
-  description String
-  location    String   // specific spot within the venue e.g. "Main Stage"
-  startTime   DateTime
-  endTime     DateTime
-  venueId     String
-  venue       Venue    @relation(fields: [venueId], references: [id], onDelete: Cascade)
-  createdAt   DateTime @default(now())
+  id           String          @id @default(uuid())
+  title        String
+  description  String
+  location     String
+  imageUrl     String?
+  maxAttendees Int             @default(1000)
+  startTime    DateTime
+  endTime      DateTime
+  venueId      String
+  venue        Venue           @relation(fields: [venueId], references: [id], onDelete: Cascade)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  attendees    EventAttendee[]
 }
+
+model EventAttendee {
+  id       String   @id @default(uuid())
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventId  String
+  event    Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  joinedAt DateTime @default(now())
+
+  @@unique([userId, eventId])
+  @@index([eventId])
+}
+
+// ─── Navigation & Routing ─────────────────────────────────────────────────────
 
 model CrowdMetric {
   id         String   @id @default(uuid())
-  locationId String   // e.g. "Hall A", "Main Gate"
-  density    Float    // Congestion level (0.0 = empty, 1.0 = crowded)
+  locationId String
+  density    Float
   timestamp  DateTime @default(now())
 
   @@index([locationId, timestamp])
@@ -98,12 +174,72 @@ model Route {
   id          String   @id @default(uuid())
   startNode   String
   endNode     String
-  pathData    Json     // Array of coords/nodes representing the path
-  crowdFactor Float    @default(1.0) // multiplier for congestion
+  pathData    Json
+  crowdFactor Float    @default(1.0)
   createdAt   DateTime @default(now())
 
   @@unique([startNode, endNode])
 }
+
+// ─── GPS Location History (for real-time heatmap) ─────────────────────────────
+
+model LocationHistory {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lat       Float
+  lng       Float
+  accuracy  Float?
+  eventId   String?
+  timestamp DateTime @default(now())
+
+  @@index([timestamp])
+  @@index([userId, timestamp])
+}
+
+// ─── Footstep Tracking ────────────────────────────────────────────────────────
+
+model FootstepSession {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventId   String?
+  steps     Int       @default(0)
+  distanceM Float     @default(0)
+  startedAt DateTime  @default(now())
+  endedAt   DateTime?
+
+  @@index([userId, startedAt])
+}
+
+// ─── Achievements ─────────────────────────────────────────────────────────────
+
+model Achievement {
+  id               String              @id @default(uuid())
+  key              String              @unique
+  title            String
+  description      String
+  icon             String
+  category         AchievementCategory
+  threshold        Int
+  createdAt        DateTime            @default(now())
+  userAchievements UserAchievement[]
+}
+
+model UserAchievement {
+  id            String      @id @default(uuid())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievementId String
+  achievement   Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+  earnedAt      DateTime    @default(now())
+  progress      Int         @default(0)
+
+  @@unique([userId, achievementId])
+  @@index([userId])
+}
+
+// ─── Notifications ────────────────────────────────────────────────────────────
 
 model Notification {
   id        String   @id @default(uuid())
@@ -111,8 +247,23 @@ model Notification {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   title     String
   message   String
+  type      String   @default("info")
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
 
   @@index([userId, read])
+}
+
+// ─── Admin ────────────────────────────────────────────────────────────────────
+
+model AdminToken {
+  id        String    @id @default(uuid())
+  label     String
+  token     String    @unique
+  createdBy String
+  active    Boolean   @default(true)
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([token, active])
 }

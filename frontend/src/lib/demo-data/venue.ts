@@ -1,0 +1,66 @@
+import type { Venue } from "@/types";
+
+export const VENUE_ZONES: Venue[] = [
+  {
+    id: "main-stage",
+    name: "Main Stage",
+    hall: "Hall 1",
+    zone: "Main Stage",
+    x: 50,
+    y: 25,
+    capacity: 8000,
+    crowdLevel: "packed",
+    currentAttendees: 7420,
+  },
+  {
+    id: "food-court",
+    name: "Food Court",
+    hall: "Hall 2",
+    zone: "Food Court",
+    x: 20,
+    y: 60,
+    capacity: 3000,
+    crowdLevel: "high",
+    currentAttendees: 2180,
+  },
+  {
+    id: "hall-3",
+    name: "Conference Hall",
+    hall: "Hall 3",
+    zone: "Hall 3",
+    x: 75,
+    y: 55,
+    capacity: 2500,
+    crowdLevel: "moderate",
+    currentAttendees: 1340,
+  },
+  {
+    id: "rest-area",
+    name: "Rest Area",
+    hall: "West Wing",
+    zone: "Rest Area",
+    x: 35,
+    y: 80,
+    capacity: 1000,
+    crowdLevel: "low",
+    currentAttendees: 387,
+  },
+  {
+    id: "registration",
+    name: "Registration Desk",
+    hall: "Lobby",
+    zone: "Registration",
+    x: 50,
+    y: 92,
+    capacity: 500,
+    crowdLevel: "moderate",
+    currentAttendees: 241,
+  },
+];
+
+export const POPULAR_LOCATIONS = [
+  { id: "main-stage", name: "Main Stage", hall: "Hall 1", distance: 125, crowdLevel: "packed" as const },
+  { id: "food-court", name: "Food Court", hall: "Hall 2", distance: 200, crowdLevel: "high" as const },
+  { id: "hall-3", name: "Rest Area", hall: "Hall 3", distance: 320, crowdLevel: "low" as const },
+  { id: "registration", name: "Registration Desk", hall: "Lobby", distance: 150, crowdLevel: "moderate" as const },
+];

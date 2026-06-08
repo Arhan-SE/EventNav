@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 export class CreateEventDto {
@@ -82,16 +82,82 @@ export class EventsService {
   }
 
   async delete(id: string) {
+    const event = await this.prisma.event.findUnique({ where: { id } });
+    if (!event) throw new NotFoundException(`Event ${id} not found`);
+    await this.prisma.event.delete({ where: { id } });
+    return { success: true };
+  }
+
+  // ─── Attendance ─────────────────────────────────────────────────────────────
+
+  async joinEvent(userId: string, eventId: string) {
     const event = await this.prisma.event.findUnique({
-      where: { id },
+      where: { id: eventId },
+      include: { _count: { select: { attendees: true } } },
     });
-    if (!event) {
-      throw new NotFoundException(`Event with ID ${id} not found`);
+    if (!event) throw new NotFoundException('Event not found');
+    if (event._count.attendees >= event.maxAttendees) {
+      throw new ConflictException('Event is at full capacity');
     }
 
-    await this.prisma.event.delete({
-      where: { id },
+    const existing = await this.prisma.eventAttendee.findUnique({
+      where: { userId_eventId: { userId, eventId } },
+    });
+    if (existing) throw new ConflictException('Already attending this event');
+
+    await this.prisma.$transaction([
+      this.prisma.eventAttendee.create({ data: { userId, eventId } }),
+      this.prisma.user.update({
+        where: { id: userId },
+        data: { eventsAttended: { increment: 1 } },
+      }),
+    ]);
+
+    return { success: true, eventId };
+  }
+
+  async leaveEvent(userId: string, eventId: string) {
+    const attendee = await this.prisma.eventAttendee.findUnique({
+      where: { userId_eventId: { userId, eventId } },
+    });
+    if (!attendee) throw new NotFoundException('Not attending this event');
+
+    await this.prisma.eventAttendee.delete({
+      where: { userId_eventId: { userId, eventId } },
     });
     return { success: true };
+  }
+
+  async getEventAttendees(eventId: string) {
+    return this.prisma.eventAttendee.findMany({
+      where: { eventId },
+      include: {
+        user: { select: { id: true, name: true, avatar: true } },
+      },
+    });
+  }
+
+  async getUserEvents(userId: string) {
+    return this.prisma.eventAttendee.findMany({
+      where: { userId },
+      include: {
+        event: {
+          include: { venue: { select: { name: true } } },
+        },
+      },
+      orderBy: { joinedAt: 'desc' },
+    });
+  }
+
+  async getUpcoming() {
+    return this.prisma.event.findMany({
+      where: { startTime: { gt: new Date() } },
+      include: {
+        venue: { select: { name: true } },
+        _count: { select: { attendees: true } },
+      },
+      orderBy: { startTime: 'asc' },
+      take: 20,
+    });
   }
 }

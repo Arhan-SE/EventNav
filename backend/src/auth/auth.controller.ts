@@ -1,4 +1,14 @@
-import { Controller, Post, Body, HttpCode, HttpStatus, UseGuards, Get, Request } from '@nestjs/common';
+import {
+  Controller,
+  Post,
+  Put,
+  Body,
+  HttpCode,
+  HttpStatus,
+  UseGuards,
+  Get,
+  Request,
+} from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { RegisterDto, LoginDto, RefreshTokenDto } from './dto/auth.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -25,16 +35,25 @@ export class AuthController {
     return this.authService.refresh(dto.refreshToken);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Post('logout')
   @HttpCode(HttpStatus.OK)
-  async logout() {
-    // Stateless logout for JWT (client discards token)
-    return { message: 'Logged out successfully' };
+  async logout(@Request() req: any) {
+    return this.authService.logout(req.user.id);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('me')
   async me(@Request() req: any) {
-    return req.user;
+    return this.authService.getMe(req.user.id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Put('profile')
+  async updateProfile(
+    @Request() req: any,
+    @Body() body: { name?: string; bio?: string; avatar?: string },
+  ) {
+    return this.authService.updateProfile(req.user.id, body);
   }
 }

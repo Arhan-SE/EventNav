@@ -1,8 +1,25 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
-  allowedDevOrigins: ['192.168.1.35', 'localhost:3000'],
+  images: {
+    remotePatterns: [
+      { protocol: "https", hostname: "i.pravatar.cc" },
+      { protocol: "https", hostname: "picsum.photos" },
+      { protocol: "https", hostname: "images.unsplash.com" },
+    ],
+  },
+  webpack: (config, { isServer }) => {
+    if (isServer) {
+      // mapbox-gl is browser-only — prevent it from being bundled on the server.
+      // All map components are dynamically imported with { ssr: false }, so this
+      // only affects the server build where mapbox-gl should never load.
+      config.externals = [
+        ...(Array.isArray(config.externals) ? config.externals : []),
+        "mapbox-gl",
+      ];
+    }
+    return config;
+  },
 };
 
 export default nextConfig;

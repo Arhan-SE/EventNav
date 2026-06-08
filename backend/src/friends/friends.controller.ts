@@ -1,4 +1,15 @@
-import { Controller, Get, Post, Body, UseGuards, Request, HttpCode, HttpStatus, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Delete,
+  Body,
+  Param,
+  UseGuards,
+  Request,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
 import { FriendsService, ShareLocationDto } from './friends.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
@@ -12,11 +23,42 @@ export class FriendsController {
     return this.friendsService.getFriendsList(req.user.id);
   }
 
-  @Post('add')
-  @HttpCode(HttpStatus.OK)
-  async addFriend(@Request() req: any, @Body('email') email: string) {
-    return this.friendsService.addFriendByEmail(req.user.id, email);
+  @Delete(':friendId')
+  async removeFriend(@Request() req: any, @Param('friendId') friendId: string) {
+    return this.friendsService.removeFriend(req.user.id, friendId);
   }
+
+  // ─── Friend Requests ────────────────────────────────────────────────────────
+
+  @Post('requests')
+  @HttpCode(HttpStatus.CREATED)
+  async sendRequest(@Request() req: any, @Body('email') email: string) {
+    return this.friendsService.sendFriendRequest(req.user.id, email);
+  }
+
+  @Get('requests/pending')
+  async getPendingRequests(@Request() req: any) {
+    return this.friendsService.getPendingRequests(req.user.id);
+  }
+
+  @Get('requests/sent')
+  async getSentRequests(@Request() req: any) {
+    return this.friendsService.getSentRequests(req.user.id);
+  }
+
+  @Post('requests/:id/accept')
+  @HttpCode(HttpStatus.OK)
+  async acceptRequest(@Request() req: any, @Param('id') id: string) {
+    return this.friendsService.respondToRequest(id, req.user.id, true);
+  }
+
+  @Post('requests/:id/decline')
+  @HttpCode(HttpStatus.OK)
+  async declineRequest(@Request() req: any, @Param('id') id: string) {
+    return this.friendsService.respondToRequest(id, req.user.id, false);
+  }
+
+  // ─── Location Sharing ───────────────────────────────────────────────────────
 
   @Post('share')
   @HttpCode(HttpStatus.CREATED)
@@ -34,6 +76,8 @@ export class FriendsController {
   async revokeShare(@Request() req: any, @Body('recipientId') recipientId: string) {
     return this.friendsService.revokeShare(req.user.id, recipientId);
   }
+
+  // ─── QR Code ────────────────────────────────────────────────────────────────
 
   @Get('qr-token')
   async getQrToken(@Request() req: any) {

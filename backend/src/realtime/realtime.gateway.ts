@@ -11,23 +11,12 @@ import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { RedisService } from '../redis/redis.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { Logger, UseFilters } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 
-interface LocationUpdatePayload {
-  lat: number;
-  lng: number;
-}
-
-@WebSocketGateway({
-  cors: {
-    origin: '*',
-  },
-})
+@WebSocketGateway({ cors: { origin: '*' } })
 export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() server!: Server;
   private readonly logger = new Logger(RealtimeGateway.name);
-
-  // Keep track of connected users and their socket IDs: userId -> socketId[]
   private activeConnections = new Map<string, string[]>();
 
   constructor(
@@ -35,115 +24,131 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     private redisService: RedisService,
     private prisma: PrismaService,
   ) {
-    // Listen to Redis Pub/Sub channel for cross-instance coordination
-    setTimeout(() => {
-      this.subscribeToRedisChannels();
-    }, 1000);
+    setTimeout(() => this.subscribeToRedisChannels(), 1000);
   }
 
   private subscribeToRedisChannels() {
-    this.redisService.subscribe('location_updates', (message) => {
-      const { senderId, lat, lng, timestamp } = JSON.parse(message);
+    this.redisService.subscribe('location_updates', (msg) => {
+      const { senderId, lat, lng, timestamp } = JSON.parse(msg);
       this.broadcastLocationToRecipients(senderId, lat, lng, timestamp);
     });
 
-    this.redisService.subscribe('crowd_updates', (message) => {
-      const data = JSON.parse(message);
-      this.server.to('crowd_alerts').emit('crowd_density_changed', data);
+    this.redisService.subscribe('crowd_updates', (msg) => {
+      this.server.to('crowd_alerts').emit('crowd_density_changed', JSON.parse(msg));
     });
 
-    this.redisService.subscribe('notification_updates', (message) => {
-      const { userId, notification } = JSON.parse(message);
+    this.redisService.subscribe('notification_updates', (msg) => {
+      const { userId, notification } = JSON.parse(msg);
       this.sendToUser(userId, 'notification', notification);
     });
   }
 
   async handleConnection(client: Socket) {
     try {
-      const authHeader = client.handshake.headers.authorization || client.handshake.query.token;
-      if (!authHeader) {
-        client.disconnect();
-        return;
-      }
+      const raw = client.handshake.headers.authorization || client.handshake.query.token;
+      if (!raw) { client.disconnect(); return; }
 
-      const token = typeof authHeader === 'string' && authHeader.startsWith('Bearer ') 
-        ? authHeader.split(' ')[1] 
-        : authHeader as string;
+      const token = typeof raw === 'string' && raw.startsWith('Bearer ')
+        ? raw.split(' ')[1]
+        : raw as string;
 
       const payload = await this.jwtService.verifyAsync(token, {
         secret: process.env.JWT_SECRET || 'eventnav_jwt_secret_key_change_in_production_12345!',
       });
 
-      // Attach user information to socket data
       client.data.user = { id: payload.sub, email: payload.email, role: payload.role };
-
       const userId = payload.sub;
-      const existing = this.activeConnections.get(userId) || [];
-      existing.push(client.id);
-      this.activeConnections.set(userId, existing);
 
-      // Join personal room for targeted events
+      const existing = this.activeConnections.get(userId) ?? [];
+      this.activeConnections.set(userId, [...existing, client.id]);
       await client.join(`user:${userId}`);
-      
-      this.logger.log(`Client connected: ${client.id} (User: ${userId})`);
-    } catch (error) {
-      this.logger.warn(`Connection authentication failed for client ${client.id}`);
+
+      this.logger.log(`Connected: ${client.id} (${userId})`);
+    } catch {
       client.disconnect();
     }
   }
 
   handleDisconnect(client: Socket) {
-    const user = client.data.user;
-    if (user) {
-      const userId = user.id;
-      const connections = this.activeConnections.get(userId) || [];
-      const updated = connections.filter((id) => id !== client.id);
-      if (updated.length === 0) {
-        this.activeConnections.delete(userId);
-      } else {
-        this.activeConnections.set(userId, updated);
-      }
-      this.logger.log(`Client disconnected: ${client.id} (User: ${userId})`);
-    }
+    const userId = client.data.user?.id;
+    if (!userId) return;
+    const updated = (this.activeConnections.get(userId) ?? []).filter(id => id !== client.id);
+    if (updated.length === 0) this.activeConnections.delete(userId);
+    else this.activeConnections.set(userId, updated);
   }
+
+  // ─── GPS Location Update ──────────────────────────────────────────────────
 
   @SubscribeMessage('update_location')
   async handleLocationUpdate(
     @ConnectedSocket() client: Socket,
-    @MessageBody() payload: LocationUpdatePayload,
+    @MessageBody() payload: { lat: number; lng: number; accuracy?: number; eventId?: string },
   ) {
     const user = client.data.user;
     if (!user) return { status: 'unauthorized' };
 
-    const userId = user.id;
     const timestamp = new Date().toISOString();
 
-    // Cache the location in Redis for quick access (Friend Radar query)
-    const locationKey = `user:${userId}:location`;
+    // Cache in Redis (5 min TTL)
     await this.redisService.set(
-      locationKey,
+      `user:${user.id}:location`,
       JSON.stringify({ lat: payload.lat, lng: payload.lng, timestamp }),
-      300 // expire in 5 minutes if no update
+      300,
     );
 
-    // Save in DB asynchronously
-    this.prisma.user.update({
-      where: { id: userId },
+    // Persist to DB (fire-and-forget)
+    this.prisma.locationHistory.create({
       data: {
-        locationLat: payload.lat,
-        locationLng: payload.lng,
-        locationUpdatedAt: new Date(timestamp),
+        userId: user.id,
+        lat: payload.lat,
+        lng: payload.lng,
+        accuracy: payload.accuracy,
+        eventId: payload.eventId,
       },
-    }).catch(err => this.logger.error(`Failed to save location to DB for user ${userId}`, err));
+    }).catch(() => {});
 
-    // Publish to Redis channel so all running NestJS node instances get the update
+    this.prisma.user.update({
+      where: { id: user.id },
+      data: { locationLat: payload.lat, locationLng: payload.lng, locationUpdatedAt: new Date() },
+    }).catch(() => {});
+
+    // Update heatmap cell counter in Redis
+    const cellKey = this.heatmapCellKey(payload.lat, payload.lng);
+    this.redisService.client.incr(`heatmap:cell:${cellKey}`).catch(() => {});
+    this.redisService.client.expire(`heatmap:cell:${cellKey}`, 3600).catch(() => {});
+
+    // Publish for cross-instance broadcast to friends
     await this.redisService.publish(
       'location_updates',
-      JSON.stringify({ senderId: userId, lat: payload.lat, lng: payload.lng, timestamp })
+      JSON.stringify({ senderId: user.id, lat: payload.lat, lng: payload.lng, timestamp }),
     );
 
-    return { status: 'success', timestamp };
+    return { status: 'ok', timestamp };
   }
+
+  // ─── Step Count Sync ──────────────────────────────────────────────────────
+
+  @SubscribeMessage('sync_steps')
+  async handleStepSync(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { steps: number; distanceM: number; sessionId?: string },
+  ) {
+    const user = client.data.user;
+    if (!user) return { status: 'unauthorized' };
+
+    // Update user totals in DB (fire-and-forget)
+    this.prisma.user.update({
+      where: { id: user.id },
+      data: {
+        stepCount: { increment: payload.steps },
+        distanceWalkedM: { increment: payload.distanceM },
+      },
+    }).catch(() => {});
+
+    return { status: 'ok' };
+  }
+
+  // ─── Crowd Alerts Subscription ────────────────────────────────────────────
 
   @SubscribeMessage('subscribe_crowd_alerts')
   async handleSubscribeCrowd(@ConnectedSocket() client: Socket) {
@@ -151,60 +156,58 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     return { status: 'subscribed' };
   }
 
-  private async broadcastLocationToRecipients(senderId: string, lat: number, lng: number, timestamp: string) {
-    // Query active shares for this sender in PostgreSQL (or Redis if cached)
-    const activeShares = await this.prisma.friendShare.findMany({
-      where: {
-        senderId,
-        active: true,
-        expiresAt: {
-          gt: new Date(),
-        },
-      },
-      select: {
-        recipientId: true,
-      },
-    });
+  // ─── Navigation Room ──────────────────────────────────────────────────────
 
+  @SubscribeMessage('join_navigation')
+  async handleJoinNavigation(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: { venueId: string },
+  ) {
+    await client.join(`venue:${payload.venueId}:navigation`);
+    return { status: 'joined' };
+  }
+
+  // ─── Private Helpers ──────────────────────────────────────────────────────
+
+  private async broadcastLocationToRecipients(
+    senderId: string,
+    lat: number,
+    lng: number,
+    timestamp: string,
+  ) {
+    const activeShares = await this.prisma.friendShare.findMany({
+      where: { senderId, active: true, expiresAt: { gt: new Date() } },
+      select: { recipientId: true },
+    });
     for (const share of activeShares) {
-      const recipientId = share.recipientId;
-      this.sendToUser(recipientId, 'friend_location_update', {
-        friendId: senderId,
-        lat,
-        lng,
-        timestamp,
+      this.sendToUser(share.recipientId, 'friend_location_update', {
+        friendId: senderId, lat, lng, timestamp,
       });
     }
   }
 
-  private sendToUser(userId: string, event: string, data: any) {
+  sendToUser(userId: string, event: string, data: any) {
     this.server.to(`user:${userId}`).emit(event, data);
   }
 
-  // Helper method accessible from REST controllers to push notifications/alerts
   async sendNotification(userId: string, notification: any) {
-    // Store in DB
-    const createdNotification = await this.prisma.notification.create({
+    const created = await this.prisma.notification.create({
       data: {
         userId,
         title: notification.title,
         message: notification.message,
+        type: notification.type ?? 'info',
       },
     });
 
-    // Publish to Redis
     await this.redisService.publish(
       'notification_updates',
-      JSON.stringify({
-        userId,
-        notification: {
-          id: createdNotification.id,
-          title: createdNotification.title,
-          message: createdNotification.message,
-          read: createdNotification.read,
-          createdAt: createdNotification.createdAt,
-        },
-      })
+      JSON.stringify({ userId, notification: { ...created } }),
     );
+  }
+
+  private heatmapCellKey(lat: number, lng: number): string {
+    const GRID = 0.0001;
+    return `${Math.round(lat / GRID)}_${Math.round(lng / GRID)}`;
   }
 }

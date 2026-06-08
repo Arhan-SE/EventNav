@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   postgres:
     image: postgres:15-alpine
@@ -7,13 +5,18 @@ services:
     ports:
       - "5432:5432"
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgrespassword
-      POSTGRES_DB: eventnav
+      POSTGRES_USER: eventnav
+      POSTGRES_PASSWORD: eventnav_password
+      POSTGRES_DB: eventnav_db
     volumes:
       - pgdata:/var/lib/postgresql/data
     networks:
       - eventnav-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eventnav -d eventnav_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
     restart: unless-stopped
 
   redis:
@@ -23,6 +26,60 @@ services:
       - "6379:6379"
     volumes:
       - redisdata:/data
+    networks:
+      - eventnav-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: eventnav-backend
+    ports:
+      - "4000:4000"
+    environment:
+      DATABASE_URL: "postgresql://eventnav:eventnav_password@postgres:5432/eventnav_db"
+      REDIS_URL: "redis://redis:6379"
+      JWT_SECRET: "${JWT_SECRET:-eventnav_jwt_secret_change_in_production}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      NODE_ENV: "production"
+      PORT: "4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - eventnav-network
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: eventnav-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: "http://backend:4000"
+      NEXT_PUBLIC_WS_URL: "ws://backend:4000"
+      NEXT_PUBLIC_MAPBOX_TOKEN: "${NEXT_PUBLIC_MAPBOX_TOKEN:-}"
+      NEXT_PUBLIC_MAPBOX_STYLE_DARK: "mapbox://styles/mapbox/dark-v11"
+      NEXT_PUBLIC_MAPBOX_STYLE_LIGHT: "mapbox://styles/mapbox/light-v11"
+      NEXT_PUBLIC_MAPBOX_STYLE_GLOW: "mapbox://styles/mapbox/dark-v11"
+      NEXT_PUBLIC_MAPBOX_MONTHLY_MAP_LOAD_LIMIT: "45000"
+      NEXT_PUBLIC_MAPBOX_MONTHLY_DIRECTIONS_LIMIT: "90000"
+      NEXT_PUBLIC_VENUE_LAT: "51.5080"
+      NEXT_PUBLIC_VENUE_LNG: "-0.0245"
+      NEXT_PUBLIC_VENUE_NAME: "EventNav Arena"
+      NEXT_PUBLIC_VENUE_ZOOM: "17"
+    depends_on:
+      - backend
     networks:
       - eventnav-network
     restart: unless-stopped
