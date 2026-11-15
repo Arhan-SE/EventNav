@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useCallback, useRef } from "react";
-import type { FeatureCollection, LineString } from "geojson";
 import { navigation as navApi, auth } from "@/lib/api";
 
 // ─── Venue graph (mirrors backend seed data) ─────────────────────────────────
@@ -22,17 +21,17 @@ interface VenueEdge {
 }
 
 export const VENUE_NODES: VenueNode[] = [
-  { id: "registration",    name: "Registration",    lat: 51.5074, lng: -0.0252, type: "EXIT",      accessible: true },
-  { id: "corridor_main",   name: "Main Corridor",   lat: 51.5077, lng: -0.0248, type: "CORRIDOR",  accessible: true },
-  { id: "main_stage",      name: "Main Stage",      lat: 51.5083, lng: -0.0240, type: "ROOM",      accessible: true },
-  { id: "conference_hall", name: "Conference Hall", lat: 51.5080, lng: -0.0255, type: "ROOM",      accessible: true },
-  { id: "food_court",      name: "Food Court",      lat: 51.5076, lng: -0.0242, type: "ROOM",      accessible: true },
-  { id: "gallery",         name: "Gallery",         lat: 51.5085, lng: -0.0250, type: "ROOM",      accessible: true },
-  { id: "rest_area",       name: "Rest Area",       lat: 51.5083, lng: -0.0256, type: "ROOM",      accessible: true },
-  { id: "workshop",        name: "Workshop Zone",   lat: 51.5079, lng: -0.0235, type: "ROOM",      accessible: true },
-  { id: "exit_north",      name: "North Exit",      lat: 51.5088, lng: -0.0245, type: "EXIT",      accessible: true },
-  { id: "medical",         name: "Medical Station", lat: 51.5075, lng: -0.0246, type: "MEDICAL",   accessible: true },
-  { id: "security",        name: "Security Point",  lat: 51.5073, lng: -0.0250, type: "SECURITY",  accessible: true },
+  { id: "registration",    name: "Registration",    lat: 25.1958, lng: 55.2785, type: "EXIT",      accessible: true },
+  { id: "corridor_main",   name: "Main Corridor",   lat: 25.1965, lng: 55.2785, type: "CORRIDOR",  accessible: true },
+  { id: "main_stage",      name: "Main Stage",      lat: 25.1972, lng: 55.2780, type: "ROOM",      accessible: true },
+  { id: "conference_hall", name: "Conference Hall", lat: 25.1970, lng: 55.2792, type: "ROOM",      accessible: true },
+  { id: "food_court",      name: "Food Court",      lat: 25.1965, lng: 55.2777, type: "ROOM",      accessible: true },
+  { id: "gallery",         name: "Gallery",         lat: 25.1976, lng: 55.2793, type: "ROOM",      accessible: true },
+  { id: "rest_area",       name: "Rest Area",       lat: 25.1976, lng: 55.2778, type: "ROOM",      accessible: true },
+  { id: "workshop",        name: "Workshop Zone",   lat: 25.1968, lng: 55.2797, type: "ROOM",      accessible: true },
+  { id: "exit_north",      name: "North Exit",      lat: 25.1984, lng: 55.2785, type: "EXIT",      accessible: true },
+  { id: "medical",         name: "Medical Station", lat: 25.1960, lng: 55.2780, type: "MEDICAL",   accessible: true },
+  { id: "security",        name: "Security Point",  lat: 25.1960, lng: 55.2790, type: "SECURITY",  accessible: true },
 ];
 
 const VENUE_EDGES: VenueEdge[] = [
@@ -123,7 +122,6 @@ export interface ActiveRoute {
   steps: NavStep[];
   totalDistance: number;
   durationSeconds: number;
-  geojson: FeatureCollection<LineString>;
   startNode: VenueNode;
   endNode: VenueNode;
 }
@@ -150,26 +148,11 @@ function buildRoute(path: VenueNode[]): ActiveRoute {
     )?.distance ?? 40,
   }));
 
-  const geojson: FeatureCollection<LineString> = {
-    type: "FeatureCollection",
-    features: [
-      {
-        type: "Feature",
-        properties: {},
-        geometry: {
-          type: "LineString",
-          coordinates: path.map(n => [n.lng, n.lat]),
-        },
-      },
-    ],
-  };
-
   return {
     path,
     steps,
     totalDistance,
     durationSeconds: Math.round(totalDistance / 1.4),
-    geojson,
     startNode: path[0],
     endNode: path[path.length - 1],
   };

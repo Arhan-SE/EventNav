@@ -1,19 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "framer-motion";
 import { Warning, Phone, FirstAid, Shield, DoorOpen, X, MapPin } from "@phosphor-icons/react";
-import Map, { Marker, Source, Layer } from "react-map-gl";
 import Link from "next/link";
 import { ScreenHeader } from "@/components/layout/ScreenHeader";
 import { Button } from "@/components/ui/button";
-import { MAPBOX_TOKEN, VENUE_CENTER, VENUE_ZOOM } from "@/lib/mapbox";
-import { isMapboxConfigured } from "@/lib/mapbox";
-import { recordMapLoad } from "@/lib/mapbox-rate-limiter";
-import { EMERGENCY_GEOJSON, EXIT_ROUTE } from "@/lib/venue-geojson";
 import type { EmergencyPoint } from "@/types";
-import type { LayerProps } from "react-map-gl";
 
 const EMERGENCY_POINTS: EmergencyPoint[] = [
   { id: "ex1", type: "exit", name: "Emergency Exit A", distance: 45, hall: "Hall 1", direction: "North corridor, left side" },
@@ -167,111 +161,24 @@ export default function EmergencyPage() {
   );
 }
 
-const MARKER_CONFIG = {
-  exit:     { color: "#10B981", label: "E", shadow: "rgba(16,185,129,0.5)"  },
-  medical:  { color: "#EF4444", label: "+", shadow: "rgba(239,68,68,0.5)"   },
-  security: { color: "#3B82F6", label: "S", shadow: "rgba(59,130,246,0.5)"  },
-};
 
 function EmergencyMap() {
-  const [mapboxReady, setMapboxReady] = useState(false);
-
-  useEffect(() => {
-    setMapboxReady(isMapboxConfigured());
-  }, []);
-
-  const exitRouteLayer: LayerProps = {
-    id: "exit-route",
-    type: "line",
-    layout: { "line-cap": "round", "line-join": "round" },
-    paint: {
-      "line-color": "#10B981",
-      "line-width": 3,
-      "line-dasharray": [6, 3],
-      "line-opacity": 0.9,
-    },
-  };
-
-  if (!mapboxReady) {
-    return (
-      <svg viewBox="0 0 360 180" className="w-full" style={{ backgroundColor: "#0D1B2A" }}>
-        <rect x="15" y="10" width="100" height="65" rx="6" fill="#162338" stroke="#1E3355" strokeWidth="1" />
-        <rect x="140" y="10" width="80" height="65" rx="6" fill="#162338" stroke="#1E3355" strokeWidth="1" />
-        <rect x="245" y="10" width="100" height="65" rx="6" fill="#162338" stroke="#1E3355" strokeWidth="1" />
-        <rect x="15" y="105" width="100" height="65" rx="6" fill="#162338" stroke="#1E3355" strokeWidth="1" />
-        <rect x="140" y="105" width="80" height="65" rx="6" fill="#162338" stroke="#1E3355" strokeWidth="1" />
-        <rect x="245" y="105" width="100" height="65" rx="6" fill="#162338" stroke="#1E3355" strokeWidth="1" />
-        <rect x="125" y="0" width="10" height="180" fill="#0F1D2D" />
-        <rect x="0" y="85" width="360" height="10" fill="#0F1D2D" />
-        <circle cx="15" cy="42" r="8" fill="#10B981" opacity="0.9" /><text x="15" y="46" textAnchor="middle" fill="white" fontSize="7" fontWeight="700">E</text>
-        <circle cx="345" cy="42" r="8" fill="#10B981" opacity="0.9" /><text x="345" y="46" textAnchor="middle" fill="white" fontSize="7" fontWeight="700">E</text>
-        <circle cx="180" cy="42" r="8" fill="#EF4444" opacity="0.9" /><text x="180" y="46" textAnchor="middle" fill="white" fontSize="9" fontWeight="700">+</text>
-        <circle cx="345" cy="137" r="8" fill="#3B82F6" opacity="0.9" /><text x="345" y="141" textAnchor="middle" fill="white" fontSize="7" fontWeight="700">S</text>
-        <circle cx="180" cy="90" r="7" fill="#3B82F6" /><circle cx="180" cy="90" r="12" fill="#3B82F6" opacity="0.2" />
-        <path d="M 180 90 L 130 90 L 15 90 L 15 42" stroke="#10B981" strokeWidth="2" strokeDasharray="6 3" fill="none" strokeLinecap="round" opacity="0.8" />
-      </svg>
-    );
-  }
-
   return (
-    <div style={{ height: 200, position: "relative" }}>
-      <Map
-        mapboxAccessToken={MAPBOX_TOKEN}
-        mapStyle="mapbox://styles/mapbox/dark-v11"
-        initialViewState={{
-          longitude: VENUE_CENTER[0],
-          latitude: VENUE_CENTER[1],
-          zoom: VENUE_ZOOM - 0.5,
-          pitch: 30,
-          bearing: 0,
-        }}
-        style={{ width: "100%", height: "100%" }}
-        onLoad={() => recordMapLoad()}
-        attributionControl={false}
-        interactive={false}
-      >
-        {/* Exit route overlay */}
-        <Source id="exit-route" type="geojson" data={EXIT_ROUTE}>
-          <Layer {...exitRouteLayer} />
-        </Source>
-
-        {/* Emergency point markers */}
-        {EMERGENCY_GEOJSON.features.map((feature) => {
-          const cfg = MARKER_CONFIG[feature.properties.type];
-          const [lng, lat] = feature.geometry.coordinates;
-          return (
-            <Marker key={feature.properties.id} longitude={lng} latitude={lat} anchor="center">
-              <div
-                style={{
-                  width: 26,
-                  height: 26,
-                  borderRadius: "50%",
-                  backgroundColor: cfg.color,
-                  border: "2px solid white",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: 11,
-                  fontWeight: 700,
-                  color: "white",
-                  boxShadow: `0 0 10px ${cfg.shadow}, 0 2px 6px rgba(0,0,0,0.4)`,
-                }}
-                title={feature.properties.name}
-              >
-                {cfg.label}
-              </div>
-            </Marker>
-          );
-        })}
-
-        {/* User position */}
-        <Marker longitude={VENUE_CENTER[0]} latitude={VENUE_CENTER[1] - 0.0023} anchor="center">
-          <div style={{ position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <div style={{ position: "absolute", width: 24, height: 24, borderRadius: "50%", backgroundColor: "rgba(59,130,246,0.25)" }} />
-            <div style={{ width: 12, height: 12, borderRadius: "50%", backgroundColor: "#3B82F6", border: "2px solid white", boxShadow: "0 2px 6px rgba(0,0,0,0.4)", zIndex: 1 }} />
-          </div>
-        </Marker>
-      </Map>
-    </div>
+    <svg viewBox="0 0 360 180" className="w-full" style={{ backgroundColor: "#0D1B2A" }}>
+      <rect x="15" y="10" width="100" height="65" rx="6" fill="#162338" stroke="#1E3355" strokeWidth="1" />
+      <rect x="140" y="10" width="80" height="65" rx="6" fill="#162338" stroke="#1E3355" strokeWidth="1" />
+      <rect x="245" y="10" width="100" height="65" rx="6" fill="#162338" stroke="#1E3355" strokeWidth="1" />
+      <rect x="15" y="105" width="100" height="65" rx="6" fill="#162338" stroke="#1E3355" strokeWidth="1" />
+      <rect x="140" y="105" width="80" height="65" rx="6" fill="#162338" stroke="#1E3355" strokeWidth="1" />
+      <rect x="245" y="105" width="100" height="65" rx="6" fill="#162338" stroke="#1E3355" strokeWidth="1" />
+      <rect x="125" y="0" width="10" height="180" fill="#0F1D2D" />
+      <rect x="0" y="85" width="360" height="10" fill="#0F1D2D" />
+      <circle cx="15" cy="42" r="8" fill="#10B981" opacity="0.9" /><text x="15" y="46" textAnchor="middle" fill="white" fontSize="7" fontWeight="700">E</text>
+      <circle cx="345" cy="42" r="8" fill="#10B981" opacity="0.9" /><text x="345" y="46" textAnchor="middle" fill="white" fontSize="7" fontWeight="700">E</text>
+      <circle cx="180" cy="42" r="8" fill="#EF4444" opacity="0.9" /><text x="180" y="46" textAnchor="middle" fill="white" fontSize="9" fontWeight="700">+</text>
+      <circle cx="345" cy="137" r="8" fill="#3B82F6" opacity="0.9" /><text x="345" y="141" textAnchor="middle" fill="white" fontSize="7" fontWeight="700">S</text>
+      <circle cx="180" cy="90" r="7" fill="#3B82F6" /><circle cx="180" cy="90" r="12" fill="#3B82F6" opacity="0.2" />
+      <path d="M 180 90 L 130 90 L 15 90 L 15 42" stroke="#10B981" strokeWidth="2" strokeDasharray="6 3" fill="none" strokeLinecap="round" opacity="0.8" />
+    </svg>
   );
 }

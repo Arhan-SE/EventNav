@@ -1,7 +1,5 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import {
@@ -24,13 +22,7 @@ import { POPULAR_LOCATIONS } from "@/lib/demo-data/venue";
 import { UPCOMING_EVENT } from "@/lib/demo-data/events";
 import { NEARBY_FRIENDS } from "@/lib/demo-data/friends";
 import { ACTIVE_NOW, TOTAL_VISITORS } from "@/lib/demo-data/statistics";
-import { isMapboxConfigured } from "@/lib/mapbox";
 import { formatCountExact, formatDistance, timeUntil, crowdLevelLabel } from "@/lib/utils";
-
-const MiniMapboxMap = dynamic(() => import("@/components/map/MiniMapboxMap"), {
-  ssr: false,
-  loading: () => null,
-});
 
 const QUICK_ACTIONS = [
   { label: "Navigate", Icon: NavigationArrow, href: "/map", color: "#2563EB" },
@@ -146,12 +138,6 @@ export default function HomePage() {
 }
 
 function VenueMapPreview({ isGlow }: { isGlow: boolean }) {
-  const [useMapbox, setUseMapbox] = useState(false);
-
-  useEffect(() => {
-    setUseMapbox(isMapboxConfigured());
-  }, []);
-
   return (
     <Link href="/map">
       <div
@@ -161,11 +147,6 @@ function VenueMapPreview({ isGlow }: { isGlow: boolean }) {
           borderColor: "var(--border)",
         }}
       >
-        {/* Mapbox mini map — real outdoor context */}
-        {useMapbox && <MiniMapboxMap />}
-
-        {/* SVG fallback (shown when no token, or as placeholder while tiles load) */}
-        {!useMapbox && (
         <svg className="absolute inset-0 w-full h-full opacity-80" viewBox="0 0 320 144" preserveAspectRatio="xMidYMid slice">
           <defs>
             <linearGradient id="routeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -211,9 +192,8 @@ function VenueMapPreview({ isGlow }: { isGlow: boolean }) {
           <text x="70" y="115" fill="white" fontSize="7" fontWeight="500" opacity="0.6" textAnchor="middle">Food Court</text>
           <text x="172" y="115" fill="white" fontSize="7" fontWeight="500" opacity="0.6" textAnchor="middle">Hall 3</text>
         </svg>
-        )}
 
-        {/* Overlay bottom — always shown on top of whichever map renderer is active */}
+        {/* Overlay bottom */}
         <div
           className="absolute bottom-0 left-0 right-0 p-3 flex items-center justify-between z-10"
           style={{

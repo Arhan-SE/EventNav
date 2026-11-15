@@ -1,10 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import dynamic from "next/dynamic";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  ArrowLeft, Gear, Plus, Minus, Crosshair, EyeSlash,
+  ArrowLeft, Gear, EyeSlash,
   ArrowRight, ArrowLeft as ArrowLeftIcon, NavigationArrow, X, MagnifyingGlass, Fire,
   MapPin, CaretRight, SpinnerGap,
 } from "@phosphor-icons/react";
@@ -14,23 +13,16 @@ import { useNavigation, VENUE_NODES, type VenueNode } from "@/hooks/useNavigatio
 import { useGPS } from "@/hooks/useGPS";
 import { MapFallback } from "@/components/map/MapFallback";
 import { Button } from "@/components/ui/button";
-import { isMapboxConfigured } from "@/lib/mapbox";
-import { canLoadMap } from "@/lib/mapbox-rate-limiter";
 import { formatDistance, formatDuration } from "@/lib/utils";
 
-const MapboxMap = dynamic(() => import("@/components/map/MapboxMap"), {
-  ssr: false,
-  loading: () => null,
-});
+// This page renders the SVG venue map (MapFallback) plus the overlay UI
+// (controls, panels, search) on top of it.
 
-type MapMode = "mapbox" | "fallback" | "pending";
 type ActiveLayer = "default" | "heatmap";
 
 export default function MapPage() {
   const { isGlow } = useTheme();
   const [showSearch, setShowSearch] = useState(false);
-  const [mapMode, setMapMode] = useState<MapMode>("pending");
-  const [showQuotaBanner, setShowQuotaBanner] = useState(false);
   const [activeLayer, setActiveLayer] = useState<ActiveLayer>("default");
   const [avoidCrowds, setAvoidCrowds] = useState(false);
   const [accessibleOnly, setAccessibleOnly] = useState(false);
@@ -41,19 +33,13 @@ export default function MapPage() {
     startNavigation, endNavigation, nextStep, prevStep,
   } = useNavigation();
 
-  const { position, isTracking, startTracking, stopTracking, error: gpsError } = useGPS();
+  const { position, startTracking, stopTracking } = useGPS();
 
-  useEffect(() => {
-    if (!isMapboxConfigured()) setMapMode("fallback");
-    else if (!canLoadMap()) { setMapMode("fallback"); setShowQuotaBanner(true); }
-    else setMapMode("mapbox");
-  }, []);
-
-  // Auto-start GPS on mount
+  // Auto-start GPS tracking
   useEffect(() => {
     startTracking();
     return () => stopTracking();
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleStartNavigation = async () => {
     if (!startNode || !endNode) return;
@@ -64,44 +50,9 @@ export default function MapPage() {
   const totalSteps = activeRoute?.steps.length ?? 0;
 
   return (
-    <div
-      className="relative w-full h-dvh md:h-[844px] overflow-hidden"
-      style={{ backgroundColor: isGlow ? "#080B14" : "#0D1B2A" }}
-    >
-      {/* ── Map layer ────────────────────────────────────────────── */}
-      <AnimatePresence mode="wait">
-        {mapMode === "fallback" && (
-          <motion.div key="fallback" className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <MapFallback
-              isGlow={isGlow}
-              isNavigating={isNavigating}
-              activeLayer={activeLayer}
-              routeType="fastest"
-              showQuotaBanner={showQuotaBanner}
-            />
-          </motion.div>
-        )}
-        {(mapMode === "mapbox" || mapMode === "pending") && (
-          <motion.div
-            key="mapbox"
-            className="absolute inset-0"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: mapMode === "mapbox" ? 1 : 0 }}
-            transition={{ duration: 0.6 }}
-          >
-            <MapFallback isGlow={isGlow} isNavigating={isNavigating} activeLayer={activeLayer} routeType="fastest" />
-            {mapMode === "mapbox" && (
-              <MapboxMap
-                isNavigating={isNavigating}
-                activeLayer={activeLayer}
-                routeGeojson={activeRoute?.geojson}
-                userLat={position?.lat}
-                userLng={position?.lng}
-              />
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+    <div className="relative w-full h-dvh md:h-[844px] overflow-hidden">
+      {/* ── SVG venue map ─────────────────────────────────────────── */}
+      <MapFallback isGlow={isGlow} isNavigating={isNavigating} activeLayer={activeLayer} routeType="fastest" />
 
       {/* ── Top controls ─────────────────────────────────────────── */}
       <div className="absolute top-0 left-0 right-0 z-20 pt-safe px-4 pt-4 flex items-center gap-3">
@@ -191,15 +142,6 @@ export default function MapPage() {
 
       {/* ── Map controls ─────────────────────────────────────────── */}
       <div className="absolute right-4 top-1/2 -translate-y-1/2 z-20 flex flex-col gap-2">
-        <MapControlButton onClick={() => {}}>
-          <Plus size={18} className="text-white" />
-        </MapControlButton>
-        <MapControlButton onClick={() => {}}>
-          <Minus size={18} className="text-white" />
-        </MapControlButton>
-        <MapControlButton onClick={() => {}}>
-          <Crosshair size={18} className="text-white" />
-        </MapControlButton>
         <MapControlButton onClick={() => setActiveLayer(l => l === "heatmap" ? "default" : "heatmap")}>
           {activeLayer === "heatmap" ? (
             <EyeSlash size={18} className="text-white" />
